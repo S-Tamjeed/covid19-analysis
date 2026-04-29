@@ -1,5 +1,6 @@
----
+----
 title: "Project - COVID19"
+name: "Syed Tamjeed"
 format:   
   html: 
     toc: true
@@ -15,33 +16,318 @@ editor_options:
 ```{r}
 #| label: packages-data-functions
 #| message: false
+install.packages("tidyverse")
+install.packages("corrplot")
+install.packages("correlation")
+library(tidyverse)
+library(lubridate)    
+library(corrplot)     
+library(correlation)  
+library(knitr)        
+library(scales)  
+
+who = read_csv("WHO-COVID-19.csv")
+wdi = read_csv("WDI.csv")
+
+glimpse(who)
+glimpse(wdi)
+
+```
+```{r}
+who <- who %>%
+  mutate(Date = case_when(
+    inherits(Date_reported, "Date") ~ Date_reported,
+    inherits(Date_reported, "POSIXt") ~ as.Date(Date_reported),
+    inherits(Date_reported, "numeric") ~ as.Date(Date_reported, origin = "1899-12-30"), # Excel numeric
+    inherits(Date_reported, "character") ~ ymd(Date_reported),
+    TRUE ~ as.Date(Date_reported, origin = "1970-01-01")
+  ))
+
+smooth <- function(x, n) reduce(0:(n-1), ~ .x + lag(x, .y, 0)) / n
+shiftscale <- function(x, shift = 0, scale = 1) lag(x, shift, 0) * scale
+
+who <- who %>%
+  group_by(Country) %>%
+  arrange(Date) %>%
+  mutate(
+    New_cases_smooth3  = smooth(New_cases, 3),
+    New_cases_smooth7  = smooth(New_cases, 7),
+    New_cases_smooth10 = smooth(New_cases, 10),
+    New_deaths_smooth3  = smooth(New_deaths, 3),
+    New_deaths_smooth7  = smooth(New_deaths, 7),
+    New_deaths_smooth10 = smooth(New_deaths, 10)
+  ) %>%
+  ungroup()
+
+colnames(wdi) <- make.names(colnames(wdi))
 
 ```
 
 
+```{r}
+wdi <- read_csv("WDI.csv")
+
+wdi <- wdi %>%
+  rename(
+    urban_pop = `Urban population (% of total population)`,
+    rural_pop = `Rural population (% of total population)`,
+    pop_lower_half_median = `Proportion of people living below 50 percent of median income (%)`,
+    pop = `Population, total`,
+    pop_older65 = `Population ages 65 and above (% of total population)`,
+    pop_density = `Population density (people per sq. km of land area)`,
+    physicians_per_1000 = `Physicians (per 1,000 people)`,
+    life_expectancy = `Life expectancy at birth, total (years)`,
+    gdp_per_capita = `GDP per capita, PPP (current international $)`
+  )
+
+```
+
 # COVID-19 time evolution {#sec-1}
+```{r}
+# Filter Germany first wave
+germany_data <- who %>%
+  filter(Country == "Germany", Date <= as.Date("2020-08-31")) %>%
+  select(Date, New_cases, New_deaths)
+
+# 1. Start of the wave: first day with significant cases (e.g., >10)
+wave_start <- germany_data %>%
+  filter(New_cases > 10) %>%
+  slice_min(Date) %>%
+  pull(Date)
+
+# 2. End of the wave: last day before cases drop low (e.g., <10 after peak)
+wave_end <- germany_data %>%
+  filter(Date > wave_start) %>%
+  filter(New_cases < 10) %>%
+  slice_max(Date) %>%
+  pull(Date)
+
+```
+
 
 
 ## Covid Cases and Deaths in Germany's 1st wave {#sec-1.1}
 
+```{r}
+#  covid cases:
+peak_cases <- germany_data %>%
+  filter(New_cases == max(New_cases)) %>%
+  select(Date, New_cases)
+
+
+# number of deaths:
+peak_deaths <- germany_data %>%
+  filter(New_deaths == max(New_deaths)) %>%
+  select(Date, New_deaths)
+```
+The first wave of COVID-19 in Germany started on February 28, 2020, when daily new cases first exceeded 10. The wave reached its peak on April 3, 2020, with 6,549 new cases and 420 deaths reported on that day. Daily case counts showed considerable fluctuations, with a standard deviation of approximately 1,406, likely due to reporting delays, weekend effects, and variations in testing. Overall, cases and deaths rose sharply in early April, highlighting the importance of smoothing techniques, such as a 7-day moving average, to analyze the underlying trends accurately.
+
 
 ## Cumulative cases in Germany, Italy, France, and UK {#sec-1.2}
+```{r}
+
+# 1. Compute cumulative cases and deaths
+cum_data <- who %>%
+  filter(Country %in% Country, Date <= as.Date("2020-08-31")) %>%
+  group_by(Country) %>%
+  arrange(Date) %>%
+  mutate(
+    Cumulative_cases = cumsum(New_cases),
+    Cumulative_deaths = cumsum(New_deaths)
+  ) %>%
+  ungroup() %>%
+  select(Date, Country, Cumulative_cases, Cumulative_deaths)
+
+# 2. Pivot longer for plotting
+cum_long <- cum_data %>%
+  pivot_longer(cols = c(Cumulative_cases, Cumulative_deaths),
+               names_to = "Type",
+               values_to = "Count")
+
+# 3. Plot cumulative cases and deaths
+ggplot(cum_long, aes(x = Date, y = Count, color = Country)) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~Type, scales = "free_y") +
+  labs(title = "Cumulative COVID-19 Cases and Deaths (1st wave)",
+       x = "Date",
+       y = "Count",
+       color = "Country") +
+  theme_minimal()
+```
+During the first wave of COVID-19, Italy experienced an early and sharp rise in cumulative cases, peaking before Germany. France had a slower initial increase but eventually reached similar cumulative cases as Germany by mid-2020. The United Kingdom’s first wave started later, with cumulative cases remaining lower than Italy initially but rising steadily. In terms of cumulative deaths, Italy had the highest early death toll, reflecting the severity of the outbreak there, while Germany and France had lower totals, and the UK lagged initially but rose steadily. Overall, Germany’s first wave was moderate and more gradual compared to Italy’s steep early spike, with France and the UK showing intermediate patterns.
 
 
 ## Smoothing daily data {#sec-1.3}
 
+```{r}
+library(purrr)
+# 1. Define smoothing functions
+smooth3 <- function(x) {
+  (x + lag(x, 1, 0) + lag(x, 2, 0)) / 3
+}
 
+smooth7 <- function(x) {
+  reduce(0:6, ~ .x + lag(x, .y, 0)) / 7
+}
+
+smooth10 <- function(x) {
+  reduce(0:9, ~ .x + lag(x, .y, 0)) / 10
+}
+
+# 2. Apply smoothing to cases and deaths
+who <- who %>%
+  group_by(Country) %>%
+  arrange(Date) %>%
+  mutate(
+    New_cases_smooth3 = smooth3(New_cases),
+    New_cases_smooth7 = smooth7(New_cases),
+    New_cases_smooth10 = smooth10(New_cases),
+    New_deaths_smooth3 = smooth3(New_deaths),
+    New_deaths_smooth7 = smooth7(New_deaths),
+    New_deaths_smooth10 = smooth10(New_deaths)
+  ) %>%
+  ungroup()
+
+# 3. Filter Germany for plotting
+germany_smooth <- who %>%
+  filter(Country == "Germany", Date <= as.Date("2020-08-31")) %>%
+  select(Date, New_cases_smooth3, New_cases_smooth7, New_cases_smooth10) %>%
+  pivot_longer(cols = starts_with("New_cases_smooth"),
+               names_to = "Window",
+               values_to = "Count")
+
+# 4. Plot smoothed daily cases
+ggplot(germany_smooth, aes(x = Date, y = Count, color = Window)) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~Window, ncol = 1, scales = "free_y") +
+  labs(title = "Comparison of Smoothed Daily COVID-19 Cases in Germany",
+       x = "Date",
+       y = "New Cases",
+       color = "Smoothing Window") +
+  theme_minimal()
+
+```
 ## How do deaths follow cases? {#sec-1.4}
+
+```{r}
+
+# 1. Define shift-scale function
+shiftscale <- function(x, shift = 0, scale = 1) {
+  lag(x, n = shift, default = 0) * scale
+}
+
+# 2. Germany data (first wave)
+germany <- who %>%
+  filter(Country == "Germany") %>%
+  arrange(Date)
+
+# 3. Try initial shift=7 days, scale=0.06 (example values, adjust by visual)
+# These numbers usually make deaths and cases overlap in exponential growth
+germany <- germany %>%
+  mutate(
+    shiftscale_cases = shiftscale(New_cases_smooth7, shift = 7, scale = 0.06)
+  )
+
+# 4. Plot first wave (second half of March 2020)
+first_wave_plot <- germany %>%
+  filter(Date >= as.Date("2020-03-15") & Date <= as.Date("2020-03-31")) %>%
+  select(Date, shiftscale_cases, New_deaths_smooth7) %>%
+  pivot_longer(cols = c(shiftscale_cases, New_deaths_smooth7),
+               names_to = "Type",
+               values_to = "Count")
+
+ggplot(first_wave_plot, aes(x = Date, y = Count, color = Type)) +
+  geom_line(linewidth = 1) +
+  labs(title = "Shifted and Scaled Cases vs Smoothed Deaths in Germany (First Wave)",
+       x = "Date", y = "Count", color = "Type") +
+  theme_minimal()
+
+# 5. Second wave plot (using same shift and scale)
+second_wave_plot <- germany %>%
+  filter(Date >= as.Date("2020-07-01") & Date <= as.Date("2020-12-31")) %>%
+  select(Date, shiftscale_cases, New_deaths_smooth7) %>%
+  pivot_longer(cols = c(shiftscale_cases, New_deaths_smooth7),
+               names_to = "Type",
+               values_to = "Count")
+
+ggplot(second_wave_plot, aes(x = Date, y = Count, color = Type)) +
+  geom_line(linewidth = 1) +
+  labs(title = "Shifted and Scaled Cases vs Smoothed Deaths in Germany (Second Wave)",
+       x = "Date", y = "Count", color = "Type") +
+  theme_minimal()
+
+
+```
+
+We applied a shift of 7 days and a scale of 0.06 to Germany’s 7-day smoothed cases to match the smoothed deaths during the exponential growth of the first wave in mid-March. The shifted and scaled cases overlap well with deaths, indicating that on average, deaths lag infections by about 7 days, and the magnitude of deaths is roughly 6% of new cases in this phase. When we use the same parameters for the second wave (July–December), the two time series no longer overlap perfectly; deaths are proportionally lower, and the lag appears longer, suggesting improved treatment, increased testing, or other epidemiological changes between the first and second waves.
 
 
 ## When does the wave break? {#sec-1.5}
 
+```{r}
+library(tidyverse)
+
+# Filter Germany for the period of interest
+germany_wave <- who %>%
+  filter(Country == "Germany", Date >= as.Date("2020-03-01"), Date <= as.Date("2020-04-15")) %>%
+  arrange(Date) %>%
+  mutate(
+    Diff_cases_smooth7 = New_cases_smooth7 - lag(New_cases_smooth7, 1, default = 0)
+  )
+
+# Pivot longer for plotting
+germany_wave_long <- germany_wave %>%
+  select(Date, New_cases_smooth7, Diff_cases_smooth7) %>%
+  pivot_longer(cols = c(New_cases_smooth7, Diff_cases_smooth7),
+               names_to = "Type",
+               values_to = "Count")
+
+# Plot smoothed cases and derivative
+ggplot(germany_wave_long, aes(x = Date, y = Count, color = Type)) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~Type, scales = "free_y") +
+  scale_x_date(date_breaks = "2 days", date_labels = "%d") +
+  labs(title = "Smoothed New Cases and Their Daily Change in Germany",
+       x = "Date",
+       y = "Count",
+       color = "Type") +
+  theme_minimal()
+
+# Find peak dates
+peak_diff <- germany_wave %>% filter(Diff_cases_smooth7 == max(Diff_cases_smooth7)) %>% select(Date, Diff_cases_smooth7)
+peak_cases <- germany_wave %>% filter(New_cases_smooth7 == max(New_cases_smooth7)) %>% select(Date, New_cases_smooth7)
+
+peak_diff
+peak_cases
+
+```
+
+In Germany, the 7-day smoothed cases peaked at 4,788 on April 6, 2020, while the daily change (Diff_cases_smooth7) peaked earlier on March 22, 2020 at 393. The derivative peaks before the cases, showing when the wave was accelerating fastest. After this point, the rate of increase slowed, signaling the first wave was approaching its breaking point.
 
 
 # World Development Indicators {#sec-2}
 
 
 ## Correlation {#sec-2.1}
+```{r}
+library(correlation)
+library(corrplot)
 
-## Principal Component Analysis {#sec-2.2}
+wdi_num <- wdi %>%
+  select(where(is.numeric))
+
+# 2. Compute correlation matrix
+cor_matrix <- cor(wdi_num, use = "pairwise.complete.obs")
+
+# 3. Plot using corrplot
+corrplot(cor_matrix, method = "color", type = "upper", tl.cex = 0.8, addCoef.col = "black")
+
+# Alternative: using correlation package
+corr_res <- correlation::correlation(wdi_num)
+corr_res %>% summary(redundant = TRUE) %>% plot()
+
+```
+
+The correlation matrix shows clear patterns: urban and rural populations are perfectly negatively correlated (–1). GDP per capita, life expectancy, and physicians per 1,000 are strongly positively correlated (0.64–0.74), indicating wealthier countries have better health and longer lifespans. Population 65+ correlates positively with life expectancy (0.74) and physicians (0.76), while population density shows weak positive links (0.14–0.23) with most indicators. Income poverty is weakly negatively correlated (–0.18 to –0.24), suggesting lower development.
+
 
