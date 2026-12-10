@@ -1,34 +1,27 @@
-# Data Science Homework Project
+# COVID-19 Analysis: Waves, Smoothing and Development Indicators
 
+An R / Quarto analysis of WHO COVID-19 case and death data, combined with World Bank
+World Development Indicators (WDI). The analysis is in [report.qmd](report.qmd).
 
-- [Information](#information)
-- [License and Academic Integrity
-  Notice](#license-and-academic-integrity-notice)
+**Based on** a Data Science Homework Project by Jan Lorenz for the course *Data Science
+Concepts and Tools* at Constructor University. The task is described in
+[INSTRUCTIONS](INSTRUCTIONS.md).
 
-This repository is a Data Science Homework Project made by Jan Lorenz.
-It is used for teaching Data Science Concepts and Tools courses. These
-are the **[INSTRUCTIONS](INSTRUCTIONS.md)**.
+## Original Work Declaration
 
-## Information
+I, Syed Tamjeed Ur Rahman, worked through this project using the
+[INSTRUCTIONS](INSTRUCTIONS.md) in my own way. My work includes:
 
-🧑‍🎓 **For students in a Data Science Concept and Tools course**
+- Identifying the start, peak and end of Germany's first COVID-19 wave from daily data
+- Comparing cumulative cases and deaths across Germany, Italy, France and the UK
+- Writing smoothing functions (7-day averages) and using a shift-and-scale method to show
+  how deaths follow cases with a delay, in the first and second waves
+- Using the derivative of smoothed cases to find when the wave broke: in Germany the daily
+  increase peaked on 22 March 2020, two weeks before cases peaked on 6 April 2020
+- A correlation analysis of development indicators (GDP per capita, life expectancy,
+  physicians per 1,000, population 65+ and others)
 
-**Check the course website** for
-
-- guides what is advisable to do at what stage
-- the requirements about Homework Projects to pass the course and
-  receive a bonus
-
-No, need to study the license below in detail now, **go ahead to the
-[INSTRUCTIONS](INSTRUCTIONS.md)!**  
-Consult the license below if you want to use this project as a public
-repository in your data science portfolio to show to the outside world.
-
-🧑 **For anyone else**
-
-You can use this project for learning by making one for yourself from
-this template. You can also make your repository public as long as the
-**license below is respected**.
+**Tools:** R, tidyverse, Quarto, corrplot, correlation
 
 ## License and Academic Integrity Notice
 
